@@ -1,0 +1,17 @@
+{
+  "name": "treasure-globe-app",
+  "version": "1.0.0",
+  "description": "Geocaching treasure platform with 3D globe visualization",
+  "main": "server/server.js",
+  "scripts": {
+    "start": "node server/server.js",
+    "dev": "node server/server.js"
+  },
+  "engines": {
+    "node": ">=18.x"
+  },
+  "dependencies": {
+    "express": "^4.18.2",
+    "cors": "^2.8.5"
+  }
+}
