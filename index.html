@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>Amuse — Treasure Grid</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Orbitron:wght@400;700&display=swap" rel="stylesheet">
+</head>
+<body>
+  <!-- Radar scanline overlay -->
+  <div class="scanline" aria-hidden="true"></div>
+
+  <!-- Chicago “Zathura” board: framed map + star field (see body.zathura-board-game) -->
+  <div id="globe-container" class="map-shell zathura-board-shell">
+    <div id="illinois-map" class="illinois-map" role="application" aria-label="Chicago game board map"></div>
+    <div class="zathura-board-vignette" aria-hidden="true"></div>
+  </div>
+
+  <!-- Mobile: Tab bar to switch views (hidden on desktop) -->
+  <nav class="mobile-nav" id="mobile-nav">
+    <button type="button" class="mobile-tab active" data-view="globe" aria-label="Map view">MAP</button>
+    <button type="button" class="mobile-tab" data-view="completed" aria-label="Completed signals">COMPLETED <span id="completed-count">0</span></button>
+    <button type="button" class="mobile-tab" data-view="create" aria-label="Create signal">CREATE</button>
+  </nav>
+
+  <!-- Terminal HUD Panel (compact on mobile when globe view) -->
+  <aside class="terminal-panel mobile-visible" id="terminal-panel">
+    <div class="terminal-header">
+      <span class="blink">&#9608;</span> TREASURE GRID CONTROL
+    </div>
+    <div class="terminal-body">
+      <div class="terminal-line">SYSTEM: <span id="system-status">INITIALIZING...</span></div>
+      <div class="terminal-line">SIGNALS DETECTED: <span id="signal-count">0</span></div>
+      <div class="terminal-line">PLAYER POSITION: <span id="player-status">ACQUIRING...</span></div>
+      <div class="terminal-line">NEAREST SIGNAL: <span id="nearest-distance">--</span> M</div>
+      <div class="terminal-line progression-rank-line">RANK <span id="player-rank">INITIATE</span> • LVL <span id="player-level">1</span></div>
+      <div class="xp-bar-wrap" aria-hidden="true" title="Progress toward next level">
+        <div class="xp-bar-fill" id="xp-bar-fill"></div>
+      </div>
+      <div class="terminal-line progression-xp-line"><span id="xp-segment-label">0 / 500 XP</span> • <span id="progression-total-xp">0</span> total • <span id="progression-completed-count">0</span> found</div>
+      <div class="terminal-line">STATUS: <span id="scan-status">SCANNING...</span></div>
+    </div>
+  </aside>
+
+  <!-- Create Signal Panel -->
+  <aside class="create-panel" id="create-panel">
+    <div class="panel-header">CREATE SIGNAL</div>
+    <form id="create-signal-form">
+      <label>LATITUDE</label>
+      <input type="number" id="signal-lat" step="any" placeholder="e.g. 40.7128" required>
+      <label>LONGITUDE</label>
+      <input type="number" id="signal-lng" step="any" placeholder="e.g. -74.0060" required>
+      <label>CLUE</label>
+      <input type="text" id="signal-clue" placeholder="Hidden near the old oak..." required>
+      <label>NOTES (optional)</label>
+      <input type="text" id="signal-notes" placeholder="Additional hints, history, or details...">
+      <label>RADIUS (M)</label>
+      <input type="number" id="signal-radius" value="20" min="5" max="5000" placeholder="20">
+      <button type="submit">EMIT SIGNAL</button>
+    </form>
+  </aside>
+
+  <!-- Signal Captured Notification -->
+  <div id="capture-notification" class="capture-notification hidden">
+    <div class="capture-content">
+      <span class="capture-title">SIGNAL CAPTURED</span>
+      <span class="capture-clue" id="capture-clue"></span>
+      <span class="capture-xp hidden" id="capture-xp"></span>
+    </div>
+  </div>
+
+  <!-- Completed Signals Panel (mobile) -->
+  <aside class="completed-panel hidden" id="completed-panel">
+    <div class="panel-header">
+      <span class="blink">&#9608;</span> COMPLETED SIGNALS
+      <button type="button" class="return-globe-btn" id="return-globe-btn" aria-label="Return to map">&#8592; MAP</button>
+    </div>
+    <div class="progression-summary" id="progression-summary"></div>
+    <div class="completed-list" id="completed-list"></div>
+    <p class="completed-empty" id="completed-empty">No signals captured yet.</p>
+  </aside>
+
+  <!-- Proximity: confirm marker completion (10–100 m) -->
+  <div id="proximity-complete-modal" class="proximity-modal hidden" role="dialog" aria-modal="true" aria-labelledby="proximity-complete-title">
+    <div class="proximity-modal-backdrop" id="proximity-modal-backdrop" aria-hidden="true"></div>
+    <div class="proximity-modal-panel">
+      <div class="proximity-modal-header" id="proximity-complete-title">TARGET IN RANGE</div>
+      <div class="proximity-modal-distance" id="proximity-modal-distance"></div>
+      <p class="proximity-modal-lead">You are within confirmation range. Mark this signal complete when you have reached it.</p>
+      <div class="proximity-modal-body" id="proximity-modal-body"></div>
+      <div class="proximity-modal-actions">
+        <button type="button" class="proximity-btn primary" id="proximity-complete-btn">MARK COMPLETE</button>
+        <button type="button" class="proximity-btn secondary" id="proximity-dismiss-btn">NOT YET</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- First finder: momento photo becomes the map marker -->
+  <div id="memento-modal" class="memento-modal hidden" role="dialog" aria-modal="true" aria-labelledby="memento-modal-title">
+    <div class="memento-modal-backdrop" id="memento-modal-backdrop"></div>
+    <div class="memento-modal-panel">
+      <div class="memento-modal-header" id="memento-modal-title">LEAVE A MOMENTO</div>
+      <p class="memento-modal-lead">You completed this signal first. Add one photo to replace the map marker for everyone.</p>
+      <div id="memento-error" class="memento-error hidden" role="alert"></div>
+      <div class="memento-preview-wrap hidden" id="memento-preview-wrap">
+        <img id="memento-preview" class="memento-preview" alt="Preview">
+      </div>
+      <input type="file" id="memento-file-input" class="hidden" accept="image/*">
+      <div class="memento-actions-row">
+        <button type="button" class="proximity-btn secondary" id="memento-choose-btn">CHOOSE PHOTO</button>
+        <button type="button" class="proximity-btn secondary" id="memento-camera-btn">TAKE PHOTO</button>
+      </div>
+      <div class="proximity-modal-actions memento-actions-footer">
+        <button type="button" class="proximity-btn primary" id="memento-upload-btn" disabled>UPLOAD MOMENTO</button>
+        <button type="button" class="proximity-btn secondary" id="memento-skip-btn">SKIP</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- First completer: one-time 1–5 star review -->
+  <div id="first-review-modal" class="first-review-modal hidden" role="dialog" aria-modal="true" aria-labelledby="first-review-modal-title">
+    <div class="first-review-modal-backdrop" id="first-review-modal-backdrop"></div>
+    <div class="first-review-modal-panel">
+      <div class="first-review-modal-header" id="first-review-modal-title">FIRST FIND REVIEW</div>
+      <p class="first-review-modal-lead">You reached this signal first. Leave a one-time starred review (1–5) for other seekers.</p>
+      <div id="first-review-error" class="first-review-error hidden" role="alert"></div>
+      <div class="first-review-stars" id="first-review-stars" role="radiogroup" aria-label="Star rating">
+        <button type="button" class="review-star-btn" data-stars="1" aria-label="1 star">★</button>
+        <button type="button" class="review-star-btn" data-stars="2" aria-label="2 stars">★</button>
+        <button type="button" class="review-star-btn" data-stars="3" aria-label="3 stars">★</button>
+        <button type="button" class="review-star-btn" data-stars="4" aria-label="4 stars">★</button>
+        <button type="button" class="review-star-btn" data-stars="5" aria-label="5 stars">★</button>
+      </div>
+      <p class="first-review-hint" id="first-review-hint">Select a rating to submit.</p>
+      <div class="proximity-modal-actions first-review-actions">
+        <button type="button" class="proximity-btn primary" id="first-review-submit-btn" disabled>SUBMIT REVIEW</button>
+        <button type="button" class="proximity-btn secondary" id="first-review-skip-btn">SKIP</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Signal Details (click marker) -->
+  <div id="clue-tooltip" class="clue-tooltip hidden">
+    <div class="clue-effect" id="clue-effect" aria-hidden="true"></div>
+    <div class="clue-content">
+      <div class="clue-header">SIGNAL DATA — <span class="clue-click-hint">Tap map to close</span></div>
+      <div class="clue-body" id="clue-body"></div>
+    </div>
+  </div>
+
+  <!-- Scripts -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="globe.js"></script>
+</body>
+</html>
